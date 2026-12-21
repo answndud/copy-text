@@ -1,52 +1,94 @@
 import AppKit
 
-/// A small floating message near the top of the screen under the mouse, so every capture ends with visible feedback.
+/// A small one-line pill near the top of the screen under the mouse, so every capture ends with visible feedback.
+/// Success: ✓ 복사됨 128자   Failure: ! 인식 실패 reason
 final class HUD {
     static let shared = HUD()
 
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
 
-    func show(_ message: String, isError: Bool = false) {
-        DispatchQueue.main.async { self.present(message, isError: isError) }
+    func show(_ title: String, detail: String? = nil, isError: Bool = false) {
+        DispatchQueue.main.async { self.present(title, detail: detail, isError: isError) }
     }
 
-    private func present(_ message: String, isError: Bool) {
+    /// The pill itself, sized to fit; also used to render a preview image.
+    static func makeView(_ title: String, detail: String?, isError: Bool) -> NSView {
+        let icon = NSImageView()
+        let symbol = isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
+        icon.contentTintColor = isError
+            ? NSColor(srgbRed: 1.0, green: 0.42, blue: 0.38, alpha: 1)
+            : NSColor(srgbRed: 0.30, green: 0.85, blue: 0.45, alpha: 1)
+
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.textColor = .white
+
+        var views: [NSView] = [icon, titleLabel]
+        if let detail, !detail.isEmpty {
+            let detailLabel = NSTextField(labelWithString: detail)
+            detailLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+            detailLabel.textColor = NSColor(white: 1, alpha: 0.55)
+            detailLabel.lineBreakMode = .byTruncatingTail
+            detailLabel.maximumNumberOfLines = 1
+            detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            views.append(detailLabel)
+        }
+
+        let stack = NSStackView(views: views)
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 6
+        stack.setCustomSpacing(7, after: icon)
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 16)
+
+        let height: CGFloat = 34
+        let width = min(stack.fittingSize.width, 420)
+
+        let background = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        background.wantsLayer = true
+        background.layer?.cornerRadius = height / 2
+        background.layer?.backgroundColor = NSColor(white: 0.08, alpha: 0.86).cgColor
+        background.layer?.borderWidth = 0.5
+        background.layer?.borderColor = NSColor(white: 1, alpha: 0.12).cgColor
+        background.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            stack.centerYAnchor.constraint(equalTo: background.centerYAnchor),
+        ])
+        background.layoutSubtreeIfNeeded()
+        return background
+    }
+
+    private func present(_ title: String, detail: String?, isError: Bool) {
         hideWork?.cancel()
         panel?.orderOut(nil)
 
-        let label = NSTextField(wrappingLabelWithString: message)
-        label.font = .systemFont(ofSize: 14, weight: .medium)
-        label.textColor = .white
-        label.alignment = .center
-        label.preferredMaxLayoutWidth = 420
-        label.maximumNumberOfLines = 4
-        label.lineBreakMode = .byTruncatingTail
-        let textSize = label.fittingSize
-
-        let size = NSSize(width: max(textSize.width + 36, 160), height: textSize.height + 24)
+        let content = HUD.makeView(title, detail: detail, isError: isError)
+        let size = content.frame.size
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
-        let origin = NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 40)
+        let origin = NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 16)
 
         let panel = NSPanel(contentRect: NSRect(origin: origin, size: size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.hasShadow = true
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-
-        let background = NSView(frame: NSRect(origin: .zero, size: size))
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 12
-        background.layer?.backgroundColor = (isError
-            ? NSColor(calibratedRed: 0.75, green: 0.18, blue: 0.16, alpha: 0.95)
-            : NSColor(calibratedWhite: 0.12, alpha: 0.9)).cgColor
-        label.frame = NSRect(x: 18, y: 12, width: size.width - 36, height: textSize.height)
-        background.addSubview(label)
-        panel.contentView = background
+        panel.contentView = content
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.12
+            panel.animator().alphaValue = 1
+        }
         self.panel = panel
 
         let work = DispatchWorkItem { [weak self] in
@@ -59,6 +101,6 @@ final class HUD {
             })
         }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (isError ? 4 : 1.6), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isError ? 3.5 : 1.2), execute: work)
     }
 }

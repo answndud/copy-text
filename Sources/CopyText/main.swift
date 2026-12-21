@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.grabber.grab(.raw)
         }) { failed.append("⌥⌘⇧Y") }
         if !failed.isEmpty {
-            HUD.shared.show("단축키 \(failed.joined(separator: ", "))를 다른 앱이 쓰고 있어 등록하지 못했습니다.", isError: true)
+            HUD.shared.show("단축키 등록 실패", detail: "\(failed.joined(separator: ", ")) 다른 앱이 사용 중", isError: true)
         }
 
         if !CGPreflightScreenCaptureAccess() {
@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try SMAppService.mainApp.register()
             }
         } catch {
-            HUD.shared.show("자동 실행 설정을 바꾸지 못했습니다: \(error.localizedDescription)", isError: true)
+            HUD.shared.show("자동 실행 설정 실패", detail: error.localizedDescription, isError: true)
         }
     }
 
@@ -109,6 +109,33 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--ocr" {
     }
     let lines = try Grabber.recognize(image)
     print("--- joined ---\n" + LineJoiner.joined(lines) + "\n--- raw ---\n" + LineJoiner.raw(lines))
+    exit(0)
+}
+
+// Debugging aid: `CopyText --hud-preview out.png` renders the HUD variants to an image.
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--hud-preview" {
+    let samples: [(String, String?, Bool)] = [
+        ("복사됨", "128자", false),
+        ("원문 복사됨", "1,024자", false),
+        ("글자를 찾지 못함", nil, true),
+        ("화면 기록 권한 필요", "설정에서 켠 뒤 메뉴에서 다시 시작", true),
+    ]
+    let views = samples.map { HUD.makeView($0.0, detail: $0.1, isError: $0.2) }
+    let width = (views.map(\.frame.width).max() ?? 0) + 48
+    let height = views.reduce(24) { $0 + $1.frame.height + 16 }
+    let canvas = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+    canvas.wantsLayer = true
+    canvas.layer?.backgroundColor = NSColor(white: 0.93, alpha: 1).cgColor
+    var y = height - 20
+    for v in views {
+        y -= v.frame.height
+        v.frame.origin = NSPoint(x: 24, y: y)
+        canvas.addSubview(v)
+        y -= 16
+    }
+    let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds)!
+    canvas.cacheDisplay(in: canvas.bounds, to: rep)
+    try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
     exit(0)
 }
 

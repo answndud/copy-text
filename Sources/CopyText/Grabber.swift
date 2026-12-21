@@ -14,7 +14,7 @@ final class Grabber {
 
         guard CGPreflightScreenCaptureAccess() else {
             CGRequestScreenCaptureAccess()
-            HUD.shared.show("화면 기록 권한이 없습니다.\n시스템 설정에서 CopyText를 켠 뒤, 메뉴바에서 '다시 시작'을 누르세요.", isError: true)
+            HUD.shared.show("화면 기록 권한 필요", detail: "설정에서 켠 뒤 메뉴에서 다시 시작", isError: true)
             Permissions.openScreenRecordingSettings()
             return
         }
@@ -36,7 +36,7 @@ final class Grabber {
             try process.run()
         } catch {
             busy = false
-            HUD.shared.show("화면 캡처를 시작하지 못했습니다: \(error.localizedDescription)", isError: true)
+            HUD.shared.show("캡처 실패", detail: error.localizedDescription, isError: true)
         }
     }
 
@@ -51,7 +51,7 @@ final class Grabber {
 
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            HUD.shared.show("캡처한 이미지를 읽지 못했습니다.", isError: true)
+            HUD.shared.show("캡처 실패", detail: "이미지를 읽지 못함", isError: true)
             return
         }
 
@@ -59,13 +59,13 @@ final class Grabber {
         do {
             lines = try Grabber.recognize(image)
         } catch {
-            HUD.shared.show("글자 인식에 실패했습니다: \(error.localizedDescription)", isError: true)
+            HUD.shared.show("인식 실패", detail: error.localizedDescription, isError: true)
             return
         }
 
         let text = mode == .joined ? LineJoiner.joined(lines) : LineJoiner.raw(lines)
         guard !text.isEmpty else {
-            HUD.shared.show("인식된 글자가 없습니다.", isError: true)
+            HUD.shared.show("글자를 찾지 못함", isError: true)
             return
         }
 
@@ -74,11 +74,9 @@ final class Grabber {
             pasteboard.clearContents()
             let written = pasteboard.setString(text, forType: .string)
             if written, pasteboard.string(forType: .string) == text {
-                let preview = text.count > 60 ? String(text.prefix(60)) + "…" : text
-                let label = mode == .joined ? "복사됨" : "원문 복사됨"
-                HUD.shared.show("\(label) · \(text.count)자\n\(preview)")
+                HUD.shared.show(mode == .joined ? "복사됨" : "원문 복사됨", detail: "\(text.count.formatted())자")
             } else {
-                HUD.shared.show("클립보드에 쓰지 못했습니다.", isError: true)
+                HUD.shared.show("복사 실패", detail: "클립보드에 쓰지 못함", isError: true)
             }
         }
     }
