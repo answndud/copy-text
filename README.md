@@ -22,7 +22,7 @@ cd copy-text
 ./build.sh
 ```
 
-`build.sh`가 앱을 빌드해서 `~/Applications/CopyText.app`에 설치하고 실행합니다.
+`build.sh`가 앱을 빌드해서 `~/Applications/CopyText.app`(약 200KB)에 설치하고 실행합니다. 빌드가 끝나면 컴파일러 캐시(`.build`, 약 450MB)를 지우므로, 빌드할 때마다 40초쯤 걸립니다. 캐시를 남겨 다시 빌드를 몇 초로 줄이려면 `KEEP_BUILD_CACHE=1 ./build.sh`로 실행하세요.
 
 ### 새 맥에 설치할 때 주의할 점
 
@@ -49,7 +49,8 @@ cd copy-text
 ## 개발
 
 ```sh
-swift run TextCoreCheck                       # 줄 이어 붙이기 규칙 테스트
+swift run TextCoreCheck                       # 줄 이어 붙이기 규칙 테스트 (.build 캐시가 다시 생김)
+swift package reset                           # .build 캐시 지우기
 .build/release/CopyText --ocr image.png       # 이미지 한 장의 인식 결과를 터미널에 출력
 ```
 
