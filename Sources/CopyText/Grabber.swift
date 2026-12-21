@@ -63,13 +63,14 @@ final class Grabber {
 
         let lines: [OCRLine]
         do {
-            lines = try Grabber.recognize(image)
+            // Language correction helps prose but "fixes" code, identifiers and abbreviations.
+            lines = try Grabber.recognize(image, correctLanguage: mode == .joined)
         } catch {
             HUD.shared.show("인식 실패", detail: error.localizedDescription, isError: true)
             return
         }
 
-        let text = mode == .joined ? LineJoiner.joined(lines) : LineJoiner.raw(lines)
+        let text = mode == .joined ? LineJoiner.joined(lines, isWord: Spelling.isEnglishWord) : LineJoiner.raw(lines)
         guard !text.isEmpty else {
             HUD.shared.show("글자를 찾지 못함", isError: true)
             return
@@ -87,11 +88,11 @@ final class Grabber {
         }
     }
 
-    static func recognize(_ image: CGImage) throws -> [OCRLine] {
+    static func recognize(_ image: CGImage, correctLanguage: Bool) throws -> [OCRLine] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["ko-KR", "en-US"]
-        request.usesLanguageCorrection = true
+        request.usesLanguageCorrection = correctLanguage
 
         try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
 
@@ -138,6 +139,10 @@ enum Log {
     static func write(_ message: String) {
         let line = "\(ISO8601DateFormatter().string(from: Date())) pid \(getpid()) \(Bundle.main.bundlePath): \(message)\n"
         guard let data = line.data(using: .utf8) else { return }
+        // Start over past 256 KB, so the log never grows without bound.
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 256_000 {
+            try? FileManager.default.removeItem(at: url)
+        }
         if let handle = try? FileHandle(forWritingTo: url) {
             handle.seekToEndOfFile()
             handle.write(data)
@@ -145,5 +150,17 @@ enum Log {
         } else {
             try? data.write(to: url)
         }
+    }
+}
+
+enum Spelling {
+    /// Whether the system English dictionary knows the word; decides if a line-end hyphen was only a wrap.
+    static func isEnglishWord(_ word: String) -> Bool {
+        let check = {
+            NSSpellChecker.shared.checkSpelling(of: word, startingAt: 0, language: "en", wrap: false,
+                                                inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        }
+        // NSSpellChecker is not thread-safe.
+        return Thread.isMainThread ? check() : DispatchQueue.main.sync(execute: check)
     }
 }

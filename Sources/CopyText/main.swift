@@ -61,8 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        let granted = CGPreflightScreenCaptureAccess()
-        permissionItem.title = granted ? "화면 기록 권한: 허용됨" : "화면 기록 권한: 없음 — 설정 열기"
+        // The same check a capture uses, so the menu never disagrees with what ⌘⇧Y does.
+        permissionItem.title = "화면 기록 권한: 확인 중…"
+        Permissions.check { [weak self] granted in
+            self?.permissionItem.title = granted ? "화면 기록 권한: 허용됨" : "화면 기록 권한: 없음 — 설정 열기"
+        }
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -108,8 +111,21 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--ocr" {
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
         print("cannot read image"); exit(1)
     }
-    let lines = try Grabber.recognize(image)
-    print("--- joined ---\n" + LineJoiner.joined(lines) + "\n--- raw ---\n" + LineJoiner.raw(lines))
+    let joined = LineJoiner.joined(try Grabber.recognize(image, correctLanguage: true), isWord: Spelling.isEnglishWord)
+    let raw = LineJoiner.raw(try Grabber.recognize(image, correctLanguage: false))
+    print("--- joined ---\n" + joined + "\n--- raw ---\n" + raw)
+    exit(0)
+}
+
+// `CopyText --login-item on|off|status`: the same setting as the menu's 로그인 시 자동 실행.
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--login-item" {
+    let service = SMAppService.mainApp
+    switch CommandLine.arguments[2] {
+    case "on": try service.register()
+    case "off": try service.unregister()
+    default: break
+    }
+    print(service.status == .enabled ? "enabled" : "not enabled (status \(service.status.rawValue))")
     exit(0)
 }
 
