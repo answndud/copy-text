@@ -16,10 +16,13 @@ macOS 13 이상과 Command Line Tools가 필요합니다. Xcode는 없어도 됩
 xcode-select --install   # 이미 설치되어 있으면 건너뜀
 git clone https://github.com/answndud/copy-text.git
 cd copy-text
+./make-cert.sh           # 처음 한 번: 서명용 인증서를 로그인 키체인에 만듦
 ./build.sh
 ```
 
 `build.sh`가 앱을 빌드해서 `~/Applications/CopyText.app`에 설치하고 실행합니다.
+
+`make-cert.sh`는 이 맥에서만 쓰는 자체 서명 인증서(`CopyText Local Signing`)를 만듭니다. 이 인증서로 서명하면 다시 빌드해도 macOS가 같은 앱으로 알아봐서 화면 기록 권한이 유지됩니다. 인증서 없이도 빌드는 되지만, 빌드할 때마다 권한을 다시 허용해야 합니다. 인증서를 지우려면 키체인 접근 앱에서 `CopyText Local Signing`을 삭제하세요.
 
 ## 처음 실행 후
 
@@ -28,9 +31,9 @@ cd copy-text
 
 로그인할 때 자동으로 켜려면 메뉴의 **로그인 시 자동 실행**을 누릅니다.
 
-### 다시 빌드한 뒤 권한 오류가 날 때
+### 권한을 켰는데도 권한 오류가 날 때
 
-정식 인증서 없이 서명하기 때문에, 다시 빌드하면 macOS가 새 앱으로 봅니다. 설정에 CopyText가 켜져 있는데도 권한이 없다고 나오면, 목록에서 CopyText를 **−** 버튼으로 지우고 ⌘⇧Y를 다시 눌러 새로 허용한 뒤 **다시 시작**을 누르세요.
+서명이 바뀌면(인증서 없이 빌드했거나, 인증서를 처음 만든 직후) macOS가 새 앱으로 봅니다. 설정에 CopyText가 켜져 있는데도 권한이 없다고 나오면, 목록에서 CopyText를 **−** 버튼으로 지우고 ⌘⇧Y를 다시 눌러 새로 허용한 뒤 **다시 시작**을 누르세요.
 
 ## 개발
 

@@ -26,8 +26,15 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
-# Ad-hoc signature: macOS ties the screen recording permission to it, so a rebuild may ask for the permission again.
-codesign --force --sign - "$APP"
+# macOS ties the screen recording permission to the signature. With the certificate from make-cert.sh
+# it stays the same across rebuilds; an ad-hoc signature changes every build and the permission is lost.
+IDENTITY="CopyText Local Signing"
+if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+    codesign --force --sign "$IDENTITY" "$APP"
+else
+    echo "warning: '$IDENTITY' not found; signing ad-hoc. Run ./make-cert.sh to keep the permission across rebuilds."
+    codesign --force --sign - "$APP"
+fi
 
 pkill -x CopyText || true
 mkdir -p "$HOME/Applications"
