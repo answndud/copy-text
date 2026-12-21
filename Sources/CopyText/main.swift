@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             HUD.shared.show("단축키 등록 실패", detail: "\(failed.joined(separator: ", ")) 다른 앱이 사용 중", isError: true)
         }
 
+        Log.write("launched, preflight=\(CGPreflightScreenCaptureAccess())")
         if !CGPreflightScreenCaptureAccess() {
             CGRequestScreenCaptureAccess()
         }

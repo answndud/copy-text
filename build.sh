@@ -39,6 +39,7 @@ fi
 pkill -x CopyText || true
 mkdir -p "$HOME/Applications"
 rm -rf "$HOME/Applications/CopyText.app"
-cp -R "$APP" "$HOME/Applications/"
+# Move rather than copy: two bundles with the same identifier can confuse which one macOS checks.
+mv "$APP" "$HOME/Applications/"
 open "$HOME/Applications/CopyText.app"
 echo "Installed ~/Applications/CopyText.app"

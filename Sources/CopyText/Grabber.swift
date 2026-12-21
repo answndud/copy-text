@@ -1,5 +1,6 @@
 import AppKit
 import TextCore
+import ScreenCaptureKit
 import Vision
 
 /// Select a screen region, recognize its text and put it on the clipboard.
@@ -11,15 +12,20 @@ final class Grabber {
 
     func grab(_ mode: Mode) {
         guard !busy else { return }
-
-        guard CGPreflightScreenCaptureAccess() else {
-            CGRequestScreenCaptureAccess()
-            HUD.shared.show("화면 기록 권한 필요", detail: "설정에서 켠 뒤 메뉴에서 다시 시작", isError: true)
-            Permissions.openScreenRecordingSettings()
-            return
-        }
-
         busy = true
+        Permissions.check { granted in
+            guard granted else {
+                self.busy = false
+                CGRequestScreenCaptureAccess()
+                HUD.shared.show("화면 기록 권한 필요", detail: "설정에서 켠 뒤 메뉴에서 다시 시작", isError: true)
+                Permissions.openScreenRecordingSettings()
+                return
+            }
+            self.capture(mode)
+        }
+    }
+
+    private func capture(_ mode: Mode) {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("copytext-\(UUID().uuidString).png")
 
@@ -105,9 +111,39 @@ final class Grabber {
 }
 
 enum Permissions {
+    /// CGPreflightScreenCaptureAccess alone has reported false while access was granted,
+    /// so ScreenCaptureKit, which fails outright without access, gets the final say.
+    /// Both answers go to ~/Library/Logs/CopyText.log.
+    static func check(_ completion: @escaping (Bool) -> Void) {
+        let preflight = CGPreflightScreenCaptureAccess()
+        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { _, error in
+            let granted = preflight || error == nil
+            let sck = error.map { "error \(($0 as NSError).domain) \(($0 as NSError).code): \($0.localizedDescription)" } ?? "ok"
+            Log.write("access check: preflight=\(preflight) screencapturekit=\(sck) -> \(granted ? "granted" : "denied")")
+            DispatchQueue.main.async { completion(granted) }
+        }
+    }
+
     static func openScreenRecordingSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
+        }
+    }
+}
+
+enum Log {
+    private static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/CopyText.log")
+
+    static func write(_ message: String) {
+        let line = "\(ISO8601DateFormatter().string(from: Date())) pid \(getpid()) \(Bundle.main.bundlePath): \(message)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
         }
     }
 }
