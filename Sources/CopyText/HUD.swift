@@ -1,6 +1,6 @@
 import AppKit
 
-/// A small one-line pill just below the mouse pointer, so every capture ends with visible feedback.
+/// A small one-line pill at the top center of the screen under the mouse, so every capture ends with visible feedback.
 /// Success: ✓ 복사됨 128자   Failure: ! 인식 실패 reason
 final class HUD {
     static let shared = HUD()
@@ -70,14 +70,13 @@ final class HUD {
 
         let content = HUD.makeView(title, detail: detail, isError: isError)
         let size = content.frame.size
-        // Just below the pointer, where the drag ended and the eyes already are; kept inside the screen.
+        // Centered horizontally, a fifth of the way down the screen the mouse is on:
+        // high enough to stay out of the way, low enough not to sit against the menu bar.
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
-        let visible = (screen?.visibleFrame ?? .zero).insetBy(dx: 8, dy: 8)
-        var origin = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - 28 - size.height)
-        if origin.y < visible.minY { origin.y = mouse.y + 28 } // no room below: show it above the pointer
-        origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
-        origin.y = min(max(origin.y, visible.minY), visible.maxY - size.height)
+        let visible = screen?.visibleFrame ?? .zero
+        let origin = NSPoint(x: visible.midX - size.width / 2,
+                             y: visible.maxY - visible.height * 0.2 - size.height / 2)
 
         let panel = NSPanel(contentRect: NSRect(origin: origin, size: size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
