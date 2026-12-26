@@ -132,6 +132,64 @@ check("ragged text never glues Korean words",
       LineJoiner.joined(stack([("화면의 글자를 복사", 500, 0), ("하는 앱은 줄바꿈", 420, 0), ("그대로 남기는 경우", 460, 0), ("많습니다.", 200, 0)])),
       "화면의 글자를 복사 하는 앱은 줄바꿈 그대로 남기는 경우 많습니다.")
 
+func line(_ text: String, _ minX: Double, _ minY: Double, _ maxX: Double, height: Double = 20) -> OCRLine {
+    OCRLine(text: text, minX: minX, minY: minY, maxX: maxX, maxY: minY + height)
+}
+
+let menu = [line("파일", 0, 0, 40), line("편집", 0, 28, 40), line("보기", 0, 56, 40), line("창", 0, 84, 20)]
+check("narrow menu items are not glued together", LineJoiner.joined(menu), "파일\n편집\n보기\n창")
+
+check("a line that ends long before the edge keeps its break",
+      LineJoiner.joined([line("일반", 0, 0, 40), line("알림 소리와 배지", 0, 28, 160), line("설정을 바꾸려면 아래 항목을 차례로 누르세요", 0, 56, 440)]),
+      "일반\n알림 소리와 배지\n설정을 바꾸려면 아래 항목을 차례로 누르세요")
+
+check("line wrapped a little early is still joined",
+      LineJoiner.joined([line("화면의 텍스트를 복사하는 앱은 문장이 여러 줄에 걸쳐", 0, 0, 500), line("있을 때 줄바꿈을 조금 더", 0, 28, 400), line("길게 적었습니다", 0, 56, 160)]),
+      "화면의 텍스트를 복사하는 앱은 문장이 여러 줄에 걸쳐 있을 때 줄바꿈을 조금 더 길게 적었습니다")
+
+check("code keeps its indentation in raw mode",
+      LineJoiner.raw([line("func a() {", 0, 0, 100), line("if x {", 41, 28, 100), line("return 1", 79, 56, 160),
+                      line("}", 40, 84, 50), line("}", 1, 112, 11)]),
+      "func a() {\n    if x {\n        return 1\n    }\n}")
+
+let table = [line("이름", 0, 0, 40), line("나이", 300, 0, 340), line("홍길동", 0, 30, 60), line("30", 300, 30, 320),
+             line("김철수", 0, 60, 60), line("41", 300, 60, 320)]
+check("table rows stay apart when joining", LineJoiner.joined(table), "이름 나이\n홍길동 30\n김철수 41")
+
+check("title between two-column sections stays in place",
+      LineJoiner.joined([line("왼쪽 단의 첫 번째 줄은 길게", 0, 0, 480), line("오른쪽 단의 첫 번째 줄도 길게", 520, 0, 1000),
+                         line("가운데 끼어 있는 소제목이 두 단에 걸쳐 있습니다", 0, 28, 1000),
+                         line("왼쪽 단의 두 번째 줄은 길게", 0, 56, 480), line("오른쪽 단의 두 번째 줄도 길게", 520, 56, 1000)]),
+      "왼쪽 단의 첫 번째 줄은 길게\n오른쪽 단의 첫 번째 줄도 길게\n가운데 끼어 있는 소제목이 두 단에 걸쳐 있습니다\n왼쪽 단의 두 번째 줄은 길게\n오른쪽 단의 두 번째 줄도 길게")
+
+check("wrapped web address is rejoined without a space",
+      LineJoiner.joined(stack([("see https://example.com/very/long/", 500, 0), ("path/to/page", 300, 0)])),
+      "see https://example.com/very/long/path/to/page")
+
+check("word after a complete web address keeps its space",
+      LineJoiner.joined(stack([("see https://example.com/docs", 500, 0), ("for details.", 300, 0)])),
+      "see https://example.com/docs for details.")
+
+// Large images are recognized in overlapping tiles.
+for length in [100, 2900, 2901, 5120, 6016, 7680] {
+    let tiles = Tiles.ranges(length: length, maxTile: 2900, overlap: 600)
+    let valid = tiles.first!.lowerBound == 0 && tiles.last!.upperBound == length
+        && tiles.allSatisfy { $0.count <= 2900 }
+        && zip(tiles, tiles.dropFirst()).allSatisfy { $0.upperBound - $1.lowerBound >= 600 }
+    check("tiles cover \(length) px", valid ? "ok" : "\(tiles)", "ok")
+}
+
+// Two tiles, 0-600 and 400-1000, seam at 500. "seam" is centered on it and seen by both.
+let leftTile = [[line("one", 0, 0, 100), line("two", 300, 0, 450), line("seam", 460, 0, 542), line("thr", 550, 0, 600)]]
+let rightTile = [[line("wo", 400, 1, 451), line("seam", 459, 1, 541), line("three", 551, 1, 700)], [line("right", 800, 50, 900)]]
+let mergedTiles = Tiles.mergeColumns([leftTile, rightTile], seams: [500])
+check("line cut by a tile seam is whole again",
+      mergedTiles.map { OCRLine(words: $0).text }.joined(separator: "|"), "one two seam three|right")
+
+check("line seen by two stacked tiles is kept once",
+      Tiles.mergeRows([[[line("a", 0, 0, 50)], [line("b", 0, 90, 50)]], [[line("b", 0, 91, 50)], [line("c", 0, 150, 50)]]],
+                      seams: [100]).map(\.text).joined(separator: "|"), "a|b|c")
+
 check("empty input", LineJoiner.joined([]), "")
 
 if failures > 0 {

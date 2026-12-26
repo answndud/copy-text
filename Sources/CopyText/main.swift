@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpMenu()
+        CaptureFile.deleteAll()
 
         let yKey = kVK_ANSI_Y
         var failed: [String] = []
@@ -21,13 +22,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.grabber.grab(.raw)
         }) { failed.append("⌥⌘⇧Y") }
         if !failed.isEmpty {
-            HUD.shared.show("단축키 등록 실패", detail: "\(failed.joined(separator: ", ")) 다른 앱이 사용 중", isError: true)
+            HUD.shared.show("단축키 등록 실패", detail: "\(failed.joined(separator: ", ")) 다른 앱이 사용 중", style: .error)
         }
 
         Log.write("launched, preflight=\(CGPreflightScreenCaptureAccess())")
         if !CGPreflightScreenCaptureAccess() {
             CGRequestScreenCaptureAccess()
         }
+        OCRWorkers.shared.start()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        grabber.cancelSelection()
+        CaptureFile.deleteAll()
     }
 
     private func setUpMenu() {
@@ -90,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try SMAppService.mainApp.register()
             }
         } catch {
-            HUD.shared.show("자동 실행 설정 실패", detail: error.localizedDescription, isError: true)
+            HUD.shared.show("자동 실행 설정 실패", detail: error.localizedDescription, style: .error)
         }
     }
 
@@ -104,15 +111,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
+// Writing to a worker that died must fail with an error, not end the app.
+signal(SIGPIPE, SIG_IGN)
+
+if CommandLine.arguments.dropFirst() == ["--ocr-worker"] {
+    OCRWorker.runWorker()
+}
+
 // Debugging aid: `CopyText --ocr image.png` prints the joined and raw text without the menu bar app.
 if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--ocr" {
-    let url = URL(fileURLWithPath: CommandLine.arguments[2])
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-          let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+    guard let image = try? Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])) else {
         print("cannot read image"); exit(1)
     }
-    let joined = LineJoiner.joined(try Grabber.recognize(image, correctLanguage: true), isWord: Spelling.isEnglishWord)
-    let raw = LineJoiner.raw(try Grabber.recognize(image, correctLanguage: false))
+    let joined = LineJoiner.joined(try OCRWorker().recognize(image, correctLanguage: true).lines, isWord: Spelling.isEnglishWord)
+    let raw = LineJoiner.raw(try OCRWorker().recognize(image, correctLanguage: false).lines)
     print("--- joined ---\n" + joined + "\n--- raw ---\n" + raw)
     exit(0)
 }
@@ -131,13 +143,14 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--login-item" 
 
 // Debugging aid: `CopyText --hud-preview out.png` renders the HUD variants to an image.
 if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--hud-preview" {
-    let samples: [(String, String?, Bool)] = [
-        ("복사됨", "128자", false),
-        ("원문 복사됨", "1,024자", false),
-        ("글자를 찾지 못함", nil, true),
-        ("화면 기록 권한 필요", "설정에서 켠 뒤 메뉴에서 다시 시작", true),
+    let samples: [(String, String?, HUD.Style)] = [
+        ("복사됨", "128자", .success),
+        ("원문 복사됨", "1,024자", .success),
+        ("글자를 찾지 못함", nil, .error),
+        ("화면 기록 권한 필요", "설정에서 켠 뒤 메뉴에서 다시 시작", .error),
+        ("인식 모델 준비 중…", "처음 한 번, 최대 1분", .progress),
     ]
-    let views = samples.map { HUD.makeView($0.0, detail: $0.1, isError: $0.2) }
+    let views = samples.map { HUD.makeView($0.0, detail: $0.1, style: $0.2) }
     let width = (views.map(\.frame.width).max() ?? 0) + 48
     let height = views.reduce(24) { $0 + $1.frame.height + 16 }
     let canvas = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))

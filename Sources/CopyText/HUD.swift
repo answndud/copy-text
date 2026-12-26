@@ -1,26 +1,41 @@
 import AppKit
 
 /// A small one-line pill at the top center of the screen under the mouse, so every capture ends with visible feedback.
-/// Success: ✓ 복사됨 128자   Failure: ! 인식 실패 reason
+/// Success: ✓ 복사됨 128자   Failure: ! 인식 실패 reason   Working: ⧗ 인식 중…
 final class HUD {
     static let shared = HUD()
+
+    enum Style {
+        case success, error
+        /// Stays until the next message or `hide()`.
+        case progress
+    }
 
     private var panel: NSPanel?
     private var hideWork: DispatchWorkItem?
 
-    func show(_ title: String, detail: String? = nil, isError: Bool = false) {
-        DispatchQueue.main.async { self.present(title, detail: detail, isError: isError) }
+    func show(_ title: String, detail: String? = nil, style: Style = .success) {
+        DispatchQueue.main.async { self.present(title, detail: detail, style: style) }
+    }
+
+    /// Main thread only.
+    func hide() {
+        hideWork?.cancel()
+        panel?.orderOut(nil)
+        panel = nil
     }
 
     /// The pill itself, sized to fit; also used to render a preview image.
-    static func makeView(_ title: String, detail: String?, isError: Bool) -> NSView {
+    static func makeView(_ title: String, detail: String?, style: Style) -> NSView {
         let icon = NSImageView()
-        let symbol = isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill"
+        let (symbol, color): (String, NSColor) = switch style {
+        case .success: ("checkmark.circle.fill", NSColor(srgbRed: 0.30, green: 0.85, blue: 0.45, alpha: 1))
+        case .error: ("exclamationmark.circle.fill", NSColor(srgbRed: 1.0, green: 0.42, blue: 0.38, alpha: 1))
+        case .progress: ("hourglass", NSColor(white: 1, alpha: 0.8))
+        }
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
-        icon.contentTintColor = isError
-            ? NSColor(srgbRed: 1.0, green: 0.42, blue: 0.38, alpha: 1)
-            : NSColor(srgbRed: 0.30, green: 0.85, blue: 0.45, alpha: 1)
+        icon.contentTintColor = color
 
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -64,11 +79,10 @@ final class HUD {
         return background
     }
 
-    private func present(_ title: String, detail: String?, isError: Bool) {
-        hideWork?.cancel()
-        panel?.orderOut(nil)
+    private func present(_ title: String, detail: String?, style: Style) {
+        hide()
 
-        let content = HUD.makeView(title, detail: detail, isError: isError)
+        let content = HUD.makeView(title, detail: detail, style: style)
         let size = content.frame.size
         // Centered horizontally, a fifth of the way down the screen the mouse is on:
         // high enough to stay out of the way, low enough not to sit against the menu bar.
@@ -94,6 +108,7 @@ final class HUD {
             panel.animator().alphaValue = 1
         }
         self.panel = panel
+        if style == .progress { return }
 
         let work = DispatchWorkItem { [weak self] in
             NSAnimationContext.runAnimationGroup({ ctx in
@@ -105,6 +120,6 @@ final class HUD {
             })
         }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (isError ? 3.5 : 1.2), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (style == .error ? 3.5 : 1.2), execute: work)
     }
 }
